@@ -36,13 +36,12 @@ input{background:var(--paper);border:1px solid var(--edge);border-radius:8px;pad
   <form id="authForm">
     <h1>Quire</h1>
     <p id="authSub">Log in to open your notes.</p>
-    <input id="user" autocomplete="username" placeholder="Username" aria-label="Username" required minlength="3" maxlength="30">
-    <input id="email" type="email" autocomplete="email" placeholder="Email (optional)" aria-label="Email" hidden>
-    <input id="pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required maxlength="72">
+    <input id="user" autocomplete="username" placeholder="Username" aria-label="Username" required minlength="3">
+    <input id="pass" type="password" autocomplete="current-password" placeholder="Password (6+ characters)" aria-label="Password" required minlength="6">
     <p id="authMsg" role="alert"></p>
     <button class="primary" id="authGo">Log in</button>
     <button type="button" id="authSwap">New here? Create an account</button>
-    <small>There is no password reset yet, so keep your password safe.</small>
+    <small>Accounts and notes stay in this browser only. There is no password recovery, and notes are not encrypted.</small>
   </form>
 </section>
 
@@ -146,35 +145,36 @@ function theme(t){document.documentElement.dataset.theme=t;document.querySelecto
 theme(get('quire.theme',matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
 document.querySelectorAll('.themeBtn').forEach(b=>b.onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';theme(t);put('quire.theme',t)});
 
-/* accounts and server */
-let signup=false,me=null,notes=[],cur=null,timer,owner=null,busy=null;
-const dirty=new Set();
-async function api(action,body,keepalive){
-  const h={'X-Quire':'1'};if(me)h['X-Quire-User']=me;
-  const r=await fetch('api.php?a='+action,{method:body?'POST':'GET',headers:h,body:body&&JSON.stringify(body),credentials:'same-origin',keepalive});
-  const d=await r.json().catch(()=>({error:'The server did not answer correctly. Check that PHP is running.'}));
-  if(!r.ok||d.error){const e=new Error(d.error||'Request failed');e.status=r.status;throw e}
-  return d;
+/* accounts (local to this browser) */
+let signup=false,me=null,notes=[],cur=null,timer;
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function hash(pw,salt){
+  const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(pw),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:e.encode(salt),iterations:150000,hash:'SHA-256'},k,256));
 }
 $('authSwap').onclick=()=>{
-  signup=!signup;$('authMsg').textContent='';$('email').hidden=!signup;
-  $('authSub').textContent=signup?'Create your account.':'Log in to open your notes.';
+  signup=!signup;$('authMsg').textContent='';
+  $('authSub').textContent=signup?'Create an account on this device.':'Log in to open your notes.';
   $('authGo').textContent=signup?'Sign up':'Log in';
   $('authSwap').textContent=signup?'Have an account? Log in':'New here? Create an account';
   $('pass').autocomplete=signup?'new-password':'current-password';
-  $('pass').placeholder=signup?'Password (8+ characters)':'Password';
 };
 $('authForm').onsubmit=async e=>{
-  e.preventDefault();$('authGo').disabled=true;$('authMsg').textContent='';
+  e.preventDefault();
+  const u=$('user').value.trim().toLowerCase(),p=$('pass').value,msg=t=>$('authMsg').textContent=t;
+  if(u.length<3)return msg('Username needs at least 3 characters.');
+  if(!window.crypto?.subtle)return msg('Open this page over https to use accounts.');
+  $('authGo').disabled=true;
   try{
-    const d=await api(signup?'signup':'login',{username:$('user').value,password:$('pass').value,email:signup?$('email').value:''});
-    $('pass').value='';await open_(d.user);
-  }catch(err){$('authMsg').textContent=err.message}
-  finally{$('authGo').disabled=false}
+    const users=get('quire.users',{}),has=Object.hasOwn(users,u);
+    if(signup){
+      if(has)return msg('That username is taken. Try logging in.');
+      const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
+      users[u]={salt,hash:await hash(p,salt)};put('quire.users',users);
+    }else if(!has||await hash(p,users[u].salt)!==users[u].hash)return msg('Wrong username or password.');
+    $('pass').value='';msg('');open_(u);
+  }finally{$('authGo').disabled=false}
 };
-function signedOut(msg){
-  clearTimeout(timer);timer=null;me=null;$('app').hidden=true;$('auth').hidden=false;$('authMsg').textContent=msg||'';
-}
 
 /* keep only safe formatting */
 const OK=new Set('B STRONG I EM U S STRIKE H2 DIV P BR UL OL LI FONT SPAN'.split(' '));
@@ -190,21 +190,15 @@ function clean(html){
 }
 
 /* notes */
+const key=()=>'quire.notes.'+me;
 const blank=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',html:'',font:'Lora, serif',size:'19',paper:'lined',at:Date.now()});
 const text=h=>new DOMParser().parseFromString(h.replace(/<(div|p|li|h2|br)/g,' <$1'),'text/html').body.textContent.trim();
-async function open_(u){
-  me=u;
-  const d=await api('notes');
-  // keep edits that could not be sent before a session expired
-  const unsent=owner===u?notes.filter(n=>dirty.has(n.id)):[];
-  if(owner!==u)dirty.clear();
-  owner=u;
-  notes=d.notes.map(n=>({...n,at:Number(n.at)})).filter(n=>!unsent.some(x=>x.id===n.id)).concat(unsent);
+function open_(u){
+  me=u;put('quire.session',u);notes=get(key(),[]);
   if(!notes.length)notes=[blank()];
-  notes.sort((a,b)=>b.at-a.at);
   $('auth').hidden=true;$('app').hidden=false;$('name').textContent=u;$('search').value='';
-  show(notes[0].id);status_('All notes loaded');
-  if(dirty.size)save();
+  show(notes[0].id);
+  status_(storageOk?'Saved on this device':'Storage is blocked: notes will be lost on close');
 }
 function show(id){
   cur=notes.find(n=>n.id===id);
@@ -225,34 +219,14 @@ function list(){
   }));
 }
 const status_=t=>$('status').textContent=t;
-// sends one save at a time, so an older copy can never overwrite a newer one
 function save(){
-  clearTimeout(timer);timer=null;
-  if(!me)return Promise.resolve(false);
-  if(busy)return busy.then(save);
-  busy=(async()=>{
-    try{
-      for(const id of [...dirty]){
-        const n=notes.find(x=>x.id===id);
-        if(!n){dirty.delete(id);continue}
-        const sent=JSON.stringify(n);
-        await api('save',n);
-        if(JSON.stringify(n)===sent)dirty.delete(id);
-      }
-      status_('Saved '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));list();
-      if(dirty.size)timer=setTimeout(save,600);
-      return true;
-    }catch(e){
-      if(e.status===401)signedOut(e.message);
-      else{status_('Not saved: '+(e.status?e.message:'no connection. Retrying…'));timer=setTimeout(save,5000)}
-      return false;
-    }
-  })().finally(()=>busy=null);
-  return busy;
+  clearTimeout(timer);timer=null;if(!me)return;
+  const ok=put(key(),notes);
+  status_(ok?'Saved '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Not saved: storage is full or blocked');list();
 }
 const flush=()=>{if(timer)save()};
 function changed(){
-  cur.title=$('title').value;cur.html=$('editor').innerHTML;cur.font=$('font').value;cur.size=$('size').value;cur.paper=$('paperType').value;cur.at=Date.now();dirty.add(cur.id);
+  cur.title=$('title').value;cur.html=$('editor').innerHTML;cur.font=$('font').value;cur.size=$('size').value;cur.paper=$('paperType').value;cur.at=Date.now();
   status_('Saving…');clearTimeout(timer);timer=setTimeout(save,600);
 }
 $('title').oninput=changed;
@@ -280,39 +254,29 @@ function pressed(){
 document.addEventListener('selectionchange',()=>{if(document.activeElement===$('editor'))pressed()});
 
 /* actions */
-$('newBtn').onclick=()=>{flush();const n=blank();notes.unshift(n);$('search').value='';show(n.id);dirty.add(n.id);save();$('title').focus()};
+$('newBtn').onclick=()=>{flush();const n=blank();notes.unshift(n);$('search').value='';show(n.id);save();$('title').focus()};
 $('search').oninput=list;
-$('saveBtn').onclick=()=>{dirty.add(cur.id);save()};
+$('saveBtn').onclick=save;
 let armed;
 $('del').onclick=()=>{
   const b=$('del');
   if(b.textContent==='Delete'){b.textContent='Confirm delete';clearTimeout(armed);armed=setTimeout(()=>b.textContent='Delete',3000);return}
-  remove(cur);
+  notes=notes.filter(n=>n!==cur);if(!notes.length)notes=[blank()];show(notes[0].id);save();
 };
-async function remove(n){
-  clearTimeout(armed);$('del').disabled=true;
-  try{
-    if(busy)await busy;
-    await api('delete',{id:n.id});
-    dirty.delete(n.id);notes=notes.filter(x=>x!==n);if(!notes.length)notes=[blank()];
-    show(notes[0].id);status_('Deleted');if(dirty.size)save();
-  }catch(e){if(e.status===401)signedOut(e.message);else status_('Not deleted: '+e.message)}
-  finally{$('del').disabled=false;$('del').textContent='Delete'}
-}
 const plain=()=>($('title').value?$('title').value+'\n\n':'')+$('editor').innerText;
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(plain());status_('Copied')}catch{status_('Copy was blocked by the browser')}};
-$('download').hidden=false;
+if(window.top===window.self){
+  $('download').hidden=false;
   $('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([plain()],{type:'text/plain'}));a.download=(cur.title||'note').replace(/[^\p{L}\p{N} _-]/gu,'')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+}
 $('menu').onclick=e=>{e.stopPropagation();$('side').classList.toggle('open')};
 document.querySelector('main').addEventListener('click',()=>$('side').classList.remove('open'));
-$('logout').onclick=async()=>{
-  if(dirty.size&&!await save())return;
-  try{await api('logout',{})}catch(e){if(e.status!==401)return status_('Could not log out: '+e.message)}
-  signedOut();owner=null;notes=[];dirty.clear();$('editor').innerHTML='';$('title').value='';$('list').replaceChildren();
-};
-addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(me){dirty.add(cur.id);save()}}});
-addEventListener('beforeunload',e=>{if(dirty.size){save();e.preventDefault();e.returnValue=''}});
-api('me').then(d=>d.user&&open_(d.user)).catch(e=>$('authMsg').textContent=e.message);
+$('logout').onclick=()=>{flush();me=null;put('quire.session',null);mem['quire.session']=null;$('app').hidden=true;$('auth').hidden=false;$('editor').innerHTML=''};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save()}});
+addEventListener('pagehide',flush);
+
+const s=get('quire.session',null);
+if(s&&Object.hasOwn(get('quire.users',{}),s))open_(s);
 </script>
 </body>
 </html>
