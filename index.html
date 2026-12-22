@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quire Notepad</title>
+<meta name="claude:search" content="A minimal notepad with paper-style pages, light and dark mode, local sign up and log in, text formatting and autosave. Write, search and organise notes on lined, grid or plain paper. A simple online notes app for phone and desktop.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+:root{--desk:#ece9e2;--paper:#fdfcf7;--ink:#26241f;--soft:#77736a;--line:#d9e2ea;--margin:#e7a7a0;--edge:#dcd7cc;--accent:#2f5d50;--on:#fff;color-scheme:light}
+:root[data-theme=dark]{--desk:#141413;--paper:#1f1e1c;--ink:#e8e5dc;--soft:#98948a;--line:#2f3438;--margin:#6b3f3b;--edge:#34322e;--accent:#8cc3ae;--on:#10201b;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--desk);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,select{background:transparent;border:1px solid transparent;border-radius:8px;padding:6px 10px;cursor:pointer;min-height:34px}
+button:hover,select:hover{border-color:var(--edge)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input{background:var(--paper);border:1px solid var(--edge);border-radius:8px;padding:9px 12px;width:100%}
+.primary{background:var(--accent);color:var(--on);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#auth{min-height:100vh;display:grid;place-items:center;padding:20px}
+#authForm{width:min(360px,100%);background:var(--paper);border:1px solid var(--edge);border-radius:14px;padding:32px 28px;display:grid;gap:12px;box-shadow:0 12px 32px #0001}
+#authForm h1{font:700 44px/1 Caveat,cursive;margin:0}
+#authForm p{margin:0;color:var(--soft)}
+#authMsg{color:#c0493b!important;min-height:21px}
+#authForm small{color:var(--soft)}
+.corner{position:fixed;top:12px;right:12px}
+</style>
+<section id="auth">
+  <button class="corner themeBtn" type="button">Dark</button>
+  <form id="authForm">
+    <h1>Quire</h1>
+    <p id="authSub">Log in to open your notes.</p>
+    <input id="user" autocomplete="username" placeholder="Username" aria-label="Username" required minlength="3" maxlength="30">
+    <input id="email" type="email" autocomplete="email" placeholder="Email (optional)" aria-label="Email" hidden>
+    <input id="pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required maxlength="72">
+    <p id="authMsg" role="alert"></p>
+    <button class="primary" id="authGo">Log in</button>
+    <button type="button" id="authSwap">New here? Create an account</button>
+    <small>There is no password reset yet, so keep your password safe.</small>
+  </form>
+</section>
+
+<style>
+#app{display:grid;grid-template-columns:250px 1fr;height:100vh;height:100dvh}
+aside{display:flex;flex-direction:column;gap:10px;padding:14px;border-right:1px solid var(--edge);min-height:0;background:var(--desk)}
+.brand{font:700 30px/1 Caveat,cursive}
+#list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+#list button{text-align:left;flex:none}
+#list button[aria-current=true]{background:var(--paper);border-color:var(--edge)}
+#list b,#list span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
+#list span{color:var(--soft);font-size:12px}
+.who{display:flex;justify-content:space-between;align-items:center;gap:8px}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.top,.tools{display:flex;align-items:center;gap:4px;padding:8px 12px}
+.top{justify-content:flex-end}.top #status{margin-right:auto;color:var(--soft);font-size:12px}
+.tools{overflow-x:auto;border-block:1px solid var(--edge);flex:none}
+.tools>*{flex:none}.tools i{width:1px;height:20px;background:var(--edge);margin:0 4px}
+.tools option{background:var(--paper)}
+.tools [aria-pressed=true]{background:var(--paper);border-color:var(--edge)}
+#menu{display:none}
+@media (max-width:760px){
+ #app{grid-template-columns:1fr}
+ aside{position:fixed;inset:0 auto 0 0;width:min(280px,85vw);z-index:5;transform:translateX(-105%);visibility:hidden;transition:transform .2s,visibility .2s}
+ aside.open{transform:none;visibility:visible;box-shadow:0 0 40px #0006}
+ #menu{display:block}.top{flex-wrap:wrap;gap:0}.top button{padding:6px 8px}.top #status{width:100%;order:9}
+}
+</style>
+<div id="app" hidden>
+  <aside id="side">
+    <div class="brand">Quire</div>
+    <button class="primary" id="newBtn">+ New note</button>
+    <input id="search" type="search" placeholder="Search notes" aria-label="Search notes">
+    <nav id="list" aria-label="Notes"></nav>
+    <div class="who"><span id="name"></span><button id="logout">Log out</button></div>
+  </aside>
+  <main>
+    <div class="top">
+      <button id="menu" aria-label="Show notes">☰</button>
+      <span id="status" role="status"></span>
+      <button id="copy">Copy</button>
+      <button id="download" hidden>Download</button>
+      <button id="del">Delete</button>
+      <button class="themeBtn">Dark</button>
+      <button class="primary" id="saveBtn">Save</button>
+    </div>
+    <div class="tools" role="toolbar" aria-label="Formatting">
+      <select id="font" aria-label="Font"><option value="Lora, serif">Serif</option><option value="Inter, sans-serif">Sans</option><option value="Caveat, cursive">Handwriting</option><option value="'JetBrains Mono', monospace">Mono</option></select>
+      <select id="size" aria-label="Text size"><option value="16">Small</option><option value="19">Medium</option><option value="23">Large</option></select>
+      <select id="paperType" aria-label="Paper"><option value="lined">Lined</option><option value="grid">Grid</option><option value="plain">Plain</option></select>
+      <i></i>
+      <button data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button data-cmd="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+      <button data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <button data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+      <button data-block="h2" title="Heading">H</button>
+      <button data-block="div" title="Normal text">¶</button>
+      <i></i>
+      <button data-cmd="insertUnorderedList" title="Bulleted list">• List</button>
+      <button data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+      <button data-cmd="justifyLeft" title="Align left">Left</button>
+      <button data-cmd="justifyCenter" title="Align centre">Centre</button>
+      <button data-cmd="justifyRight" title="Align right">Right</button>
+      <i></i>
+      <button data-color="#c0493b" title="Red text" style="color:#c0493b">A</button>
+      <button data-color="#3b78b8" title="Blue text" style="color:#3b78b8">A</button>
+      <button data-color="#3f8f5f" title="Green text" style="color:#3f8f5f">A</button>
+      <button data-cmd="removeFormat" title="Clear formatting">Clear</button>
+      <button data-cmd="undo" title="Undo">↶</button>
+      <button data-cmd="redo" title="Redo">↷</button>
+    </div>
+    <style>
+    .desk{flex:1;min-height:0;padding:20px;display:flex;justify-content:center}
+    .sheet{--lh:32px;width:min(760px,100%);display:flex;flex-direction:column;min-height:0;background:var(--paper);border:1px solid var(--edge);border-radius:6px;box-shadow:0 1px 2px #0002,0 14px 30px #0001}
+    #title{border:0;border-bottom:2px solid var(--margin);border-radius:0;background:transparent;padding:18px 24px 10px 64px;font-size:22px;font-weight:600}
+    #editor{flex:1;overflow:auto;outline:0;padding:0 24px var(--lh) 64px;line-height:var(--lh);overflow-wrap:anywhere;
+      background:linear-gradient(90deg,transparent 48px,var(--margin) 48px 49px,transparent 49px) local,repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px),var(--line) calc(var(--lh) - 1px) var(--lh)) local}
+    #editor[data-paper=grid]{background:repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px),var(--line) calc(var(--lh) - 1px) var(--lh)) local,repeating-linear-gradient(90deg,transparent 0 calc(var(--lh) - 1px),var(--line) calc(var(--lh) - 1px) var(--lh)) local}
+    #editor[data-paper=plain]{background:none}
+    #editor:empty::before{content:"Start writing…";color:var(--soft)}
+    #editor :is(div,p,h2,ul,ol){margin:0}#editor h2{font-size:1.3em;line-height:var(--lh)}
+    #editor font[color="#c0493b"]{color:#d35a4b}
+    @media (max-width:760px){.desk{padding:8px}#title{padding:12px 14px 8px 44px}#editor{padding-inline:44px 14px;--m:30px}
+      #editor:not([data-paper]),#editor[data-paper=lined]{background:linear-gradient(90deg,transparent var(--m),var(--margin) var(--m) 31px,transparent 31px) local,repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px),var(--line) calc(var(--lh) - 1px) var(--lh)) local}}
+    </style>
+    <div class="desk"><div class="sheet" id="sheet">
+      <input id="title" placeholder="Untitled" aria-label="Title">
+      <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note"></div>
+    </div></div>
+  </main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const mem={};let storageOk=true;
+const get=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):(mem[k]??d)}catch{storageOk=false;return mem[k]??d}};
+const put=(k,v)=>{mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v));return true}catch{storageOk=false;return false}};
+
+/* theme */
+function theme(t){document.documentElement.dataset.theme=t;document.querySelectorAll('.themeBtn').forEach(b=>b.textContent=t==='dark'?'Light':'Dark')}
+theme(get('quire.theme',matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+document.querySelectorAll('.themeBtn').forEach(b=>b.onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';theme(t);put('quire.theme',t)});
+
+/* accounts and server */
+let signup=false,me=null,notes=[],cur=null,timer,owner=null,busy=null;
+const dirty=new Set();
+async function api(action,body,keepalive){
+  const h={'X-Quire':'1'};if(me)h['X-Quire-User']=me;
+  const r=await fetch('api.php?a='+action,{method:body?'POST':'GET',headers:h,body:body&&JSON.stringify(body),credentials:'same-origin',keepalive});
+  const d=await r.json().catch(()=>({error:'The server did not answer correctly. Check that PHP is running.'}));
+  if(!r.ok||d.error){const e=new Error(d.error||'Request failed');e.status=r.status;throw e}
+  return d;
+}
+$('authSwap').onclick=()=>{
+  signup=!signup;$('authMsg').textContent='';$('email').hidden=!signup;
+  $('authSub').textContent=signup?'Create your account.':'Log in to open your notes.';
+  $('authGo').textContent=signup?'Sign up':'Log in';
+  $('authSwap').textContent=signup?'Have an account? Log in':'New here? Create an account';
+  $('pass').autocomplete=signup?'new-password':'current-password';
+  $('pass').placeholder=signup?'Password (8+ characters)':'Password';
+};
+$('authForm').onsubmit=async e=>{
+  e.preventDefault();$('authGo').disabled=true;$('authMsg').textContent='';
+  try{
+    const d=await api(signup?'signup':'login',{username:$('user').value,password:$('pass').value,email:signup?$('email').value:''});
+    $('pass').value='';await open_(d.user);
+  }catch(err){$('authMsg').textContent=err.message}
+  finally{$('authGo').disabled=false}
+};
+function signedOut(msg){
+  clearTimeout(timer);timer=null;me=null;$('app').hidden=true;$('auth').hidden=false;$('authMsg').textContent=msg||'';
+}
+
+/* keep only safe formatting */
+const OK=new Set('B STRONG I EM U S STRIKE H2 DIV P BR UL OL LI FONT SPAN'.split(' '));
+function clean(html){
+  const d=new DOMParser().parseFromString(html,'text/html');
+  [...d.body.querySelectorAll('*')].forEach(n=>{
+    if(!OK.has(n.tagName))return n.replaceWith(d.createTextNode(n.textContent));
+    [...n.attributes].forEach(a=>{
+      const keep=(a.name==='color'&&/^#[0-9a-f]{6}$/i.test(a.value))||(a.name==='style'&&/^text-align:\s*(left|center|right);?$/.test(a.value));
+      if(!keep)n.removeAttribute(a.name)});
+  });
+  return d.body.innerHTML;
+}
+
+/* notes */
+const blank=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',html:'',font:'Lora, serif',size:'19',paper:'lined',at:Date.now()});
+const text=h=>new DOMParser().parseFromString(h.replace(/<(div|p|li|h2|br)/g,' <$1'),'text/html').body.textContent.trim();
+async function open_(u){
+  me=u;
+  const d=await api('notes');
+  // keep edits that could not be sent before a session expired
+  const unsent=owner===u?notes.filter(n=>dirty.has(n.id)):[];
+  if(owner!==u)dirty.clear();
+  owner=u;
+  notes=d.notes.map(n=>({...n,at:Number(n.at)})).filter(n=>!unsent.some(x=>x.id===n.id)).concat(unsent);
+  if(!notes.length)notes=[blank()];
+  notes.sort((a,b)=>b.at-a.at);
+  $('auth').hidden=true;$('app').hidden=false;$('name').textContent=u;$('search').value='';
+  show(notes[0].id);status_('All notes loaded');
+  if(dirty.size)save();
+}
+function show(id){
+  cur=notes.find(n=>n.id===id);
+  $('title').value=cur.title;$('editor').innerHTML=clean(cur.html);
+  $('font').value=cur.font;$('size').value=cur.size;$('paperType').value=cur.paper;
+  style_();list();$('side').classList.remove('open');$('del').textContent='Delete';
+}
+function style_(){
+  const e=$('editor');e.style.fontFamily=cur.font;e.style.fontSize=cur.size+'px';e.dataset.paper=cur.paper;
+  $('sheet').style.setProperty('--lh',Math.round(cur.size*1.7)+'px');$('title').style.fontFamily=cur.font;
+}
+function list(){
+  const q=$('search').value.toLowerCase();
+  $('list').replaceChildren(...notes.filter(n=>(n.title+' '+text(n.html)).toLowerCase().includes(q)).sort((a,b)=>b.at-a.at).map(n=>{
+    const b=document.createElement('button'),t=document.createElement('b'),s=document.createElement('span');
+    t.textContent=n.title||'Untitled';s.textContent=text(n.html)||'Empty note';
+    b.append(t,s);b.setAttribute('aria-current',n===cur);b.onclick=()=>{flush();show(n.id)};return b;
+  }));
+}
+const status_=t=>$('status').textContent=t;
+// sends one save at a time, so an older copy can never overwrite a newer one
+function save(){
+  clearTimeout(timer);timer=null;
+  if(!me)return Promise.resolve(false);
+  if(busy)return busy.then(save);
+  busy=(async()=>{
+    try{
+      for(const id of [...dirty]){
+        const n=notes.find(x=>x.id===id);
+        if(!n){dirty.delete(id);continue}
+        const sent=JSON.stringify(n);
+        await api('save',n);
+        if(JSON.stringify(n)===sent)dirty.delete(id);
+      }
+      status_('Saved '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));list();
+      if(dirty.size)timer=setTimeout(save,600);
+      return true;
+    }catch(e){
+      if(e.status===401)signedOut(e.message);
+      else{status_('Not saved: '+(e.status?e.message:'no connection. Retrying…'));timer=setTimeout(save,5000)}
+      return false;
+    }
+  })().finally(()=>busy=null);
+  return busy;
+}
+const flush=()=>{if(timer)save()};
+function changed(){
+  cur.title=$('title').value;cur.html=$('editor').innerHTML;cur.font=$('font').value;cur.size=$('size').value;cur.paper=$('paperType').value;cur.at=Date.now();dirty.add(cur.id);
+  status_('Saving…');clearTimeout(timer);timer=setTimeout(save,600);
+}
+$('title').oninput=changed;
+$('editor').oninput=()=>{if($('editor').innerHTML==='<br>')$('editor').innerHTML='';changed()};
+['font','size','paperType'].forEach(i=>$(i).onchange=()=>{changed();style_()});
+$('editor').onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))};
+$('editor').ondrop=e=>e.preventDefault();
+
+/* toolbar */
+document.querySelectorAll('.tools button').forEach(b=>{
+  b.onmousedown=e=>e.preventDefault();
+  b.onclick=()=>{
+    if(!$('editor').contains(getSelection().anchorNode))$('editor').focus();
+    const {cmd,block,color}=b.dataset;
+    if(block)document.execCommand('formatBlock',false,block);
+    else if(color)document.execCommand('foreColor',false,color);
+    else document.execCommand(cmd);
+    changed();pressed();
+  };
+});
+function pressed(){
+  ['bold','italic','underline','strikeThrough','insertUnorderedList','insertOrderedList'].forEach(c=>
+    document.querySelector(`[data-cmd=${c}]`).setAttribute('aria-pressed',document.queryCommandState(c)));
+}
+document.addEventListener('selectionchange',()=>{if(document.activeElement===$('editor'))pressed()});
+
+/* actions */
+$('newBtn').onclick=()=>{flush();const n=blank();notes.unshift(n);$('search').value='';show(n.id);dirty.add(n.id);save();$('title').focus()};
+$('search').oninput=list;
+$('saveBtn').onclick=()=>{dirty.add(cur.id);save()};
+let armed;
+$('del').onclick=()=>{
+  const b=$('del');
+  if(b.textContent==='Delete'){b.textContent='Confirm delete';clearTimeout(armed);armed=setTimeout(()=>b.textContent='Delete',3000);return}
+  remove(cur);
+};
+async function remove(n){
+  clearTimeout(armed);$('del').disabled=true;
+  try{
+    if(busy)await busy;
+    await api('delete',{id:n.id});
+    dirty.delete(n.id);notes=notes.filter(x=>x!==n);if(!notes.length)notes=[blank()];
+    show(notes[0].id);status_('Deleted');if(dirty.size)save();
+  }catch(e){if(e.status===401)signedOut(e.message);else status_('Not deleted: '+e.message)}
+  finally{$('del').disabled=false;$('del').textContent='Delete'}
+}
+const plain=()=>($('title').value?$('title').value+'\n\n':'')+$('editor').innerText;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(plain());status_('Copied')}catch{status_('Copy was blocked by the browser')}};
+$('download').hidden=false;
+  $('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([plain()],{type:'text/plain'}));a.download=(cur.title||'note').replace(/[^\p{L}\p{N} _-]/gu,'')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('menu').onclick=e=>{e.stopPropagation();$('side').classList.toggle('open')};
+document.querySelector('main').addEventListener('click',()=>$('side').classList.remove('open'));
+$('logout').onclick=async()=>{
+  if(dirty.size&&!await save())return;
+  try{await api('logout',{})}catch(e){if(e.status!==401)return status_('Could not log out: '+e.message)}
+  signedOut();owner=null;notes=[];dirty.clear();$('editor').innerHTML='';$('title').value='';$('list').replaceChildren();
+};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(me){dirty.add(cur.id);save()}}});
+addEventListener('beforeunload',e=>{if(dirty.size){save();e.preventDefault();e.returnValue=''}});
+api('me').then(d=>d.user&&open_(d.user)).catch(e=>$('authMsg').textContent=e.message);
+</script>
+</body>
+</html>
